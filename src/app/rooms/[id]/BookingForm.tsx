@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 interface Booking {
   id: string;
@@ -19,180 +20,194 @@ interface BookingFormProps {
   roomName: string;
 }
 
+const initialForm = {
+  date: "",
+  startTime: "",
+  endTime: "",
+  bookerName: "",
+  purpose: "",
+};
+
+type BookingFormState = typeof initialForm;
+
+function loadBookings(): Booking[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(localStorage.getItem("bookings") || "[]") as Booking[];
+  } catch {
+    return [];
+  }
+}
+
+function hasScheduleConflict(bookings: Booking[], form: BookingFormState, roomId: string) {
+  return bookings.find(
+    (booking) =>
+      booking.roomId === roomId &&
+      booking.date === form.date &&
+      form.startTime < booking.endTime &&
+      form.endTime > booking.startTime
+  );
+}
+
 export default function BookingForm({ roomId, roomName }: BookingFormProps) {
-  const [date, setDate] = useState("");
-  const [startTime, setStartTime] = useState("");
-  const [endTime, setEndTime] = useState("");
-  const [bookerName, setBookerName] = useState("");
-  const [purpose, setPurpose] = useState("");
+  const router = useRouter();
+  const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [success, setSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
-  function validate(): boolean {
-    const newErrors: Record<string, string> = {};
+  const today = useMemo(() => new Date().toISOString().split("T")[0], []);
 
-    if (!date) newErrors.date = "Tanggal wajib diisi";
-    if (!startTime) newErrors.startTime = "Jam mulai wajib diisi";
-    if (!endTime) newErrors.endTime = "Jam selesai wajib diisi";
-    if (startTime && endTime && startTime >= endTime)
-      newErrors.endTime = "Jam selesai harus setelah jam mulai";
-    if (!bookerName.trim()) newErrors.bookerName = "Nama pemesan wajib diisi";
-    if (!purpose.trim()) newErrors.purpose = "Keperluan wajib diisi";
+  function updateField(field: keyof BookingFormState, value: string) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setErrors((current) => ({ ...current, [field]: "" }));
+    setSuccessMessage("");
+  }
 
-    // Cek bentrok jadwal
-    if (date && startTime && endTime && startTime < endTime) {
-      const existing = JSON.parse(localStorage.getItem("bookings") || "[]") as Booking[];
-      const conflict = existing.find(
-        (b) =>
-          b.roomId === roomId &&
-          b.date === date &&
-          startTime < b.endTime &&
-          endTime > b.startTime
-      );
+  function validate() {
+    const nextErrors: Record<string, string> = {};
+
+    if (!form.date) nextErrors.date = "Tanggal wajib diisi.";
+    if (!form.startTime) nextErrors.startTime = "Jam mulai wajib diisi.";
+    if (!form.endTime) nextErrors.endTime = "Jam selesai wajib diisi.";
+    if (form.startTime && form.endTime && form.startTime >= form.endTime) {
+      nextErrors.endTime = "Jam selesai harus setelah jam mulai.";
+    }
+    if (!form.bookerName.trim()) nextErrors.bookerName = "Nama pemesan wajib diisi.";
+    if (!form.purpose.trim()) nextErrors.purpose = "Keperluan wajib diisi.";
+
+    if (form.date && form.startTime && form.endTime && form.startTime < form.endTime) {
+      const conflict = hasScheduleConflict(loadBookings(), form, roomId);
       if (conflict) {
-        newErrors.startTime = `Bentrok dengan booking oleh ${conflict.bookerName} (${conflict.startTime} - ${conflict.endTime})`;
+        nextErrors.startTime = `Bentrok dengan booking ${conflict.bookerName} (${conflict.startTime} - ${conflict.endTime}).`;
       }
     }
 
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSuccessMessage("");
+
     if (!validate()) return;
 
-    // Simpan ke localStorage (simulasi)
-    const booking = {
-      id: `booking-${Date.now()}`,
+    const bookings = loadBookings();
+    const newBooking: Booking = {
+      id: `${roomId}-${Date.now()}`,
       roomId,
       roomName,
-      date,
-      startTime,
-      endTime,
-      bookerName: bookerName.trim(),
-      purpose: purpose.trim(),
+      date: form.date,
+      startTime: form.startTime,
+      endTime: form.endTime,
+      bookerName: form.bookerName.trim(),
+      purpose: form.purpose.trim(),
       createdAt: new Date().toISOString(),
     };
 
-    const existing = JSON.parse(localStorage.getItem("bookings") || "[]");
-    existing.push(booking);
-    localStorage.setItem("bookings", JSON.stringify(existing));
-
-    setSuccess(true);
-    setDate("");
-    setStartTime("");
-    setEndTime("");
-    setBookerName("");
-    setPurpose("");
-  }
-
-  if (success) {
-    return (
-      <div className="text-center py-8">
-        <span className="text-5xl mb-4 block">✅</span>
-        <h3 className="text-lg font-bold text-gray-900 mb-2">
-          Booking Berhasil!
-        </h3>
-        <p className="text-gray-600 mb-4">
-          Ruang <strong>{roomName}</strong> berhasil di-booking.
-        </p>
-        <button
-          onClick={() => setSuccess(false)}
-          className="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors"
-        >
-          Booking Lagi
-        </button>
-      </div>
-    );
+    localStorage.setItem("bookings", JSON.stringify([...bookings, newBooking]));
+    setForm(initialForm);
+    setSuccessMessage("Booking berhasil dibuat. Kamu bisa melihatnya di halaman Booking Saya.");
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {successMessage && (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+          {successMessage}
+        </div>
+      )}
+
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor="date" className="block text-sm font-medium text-gray-700 mb-1">
           Tanggal
         </label>
         <input
+          id="date"
           type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
+          min={today}
+          value={form.date}
+          onChange={(event) => updateField("date", event.target.value)}
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-900"
         />
-        {errors.date && (
-          <p className="text-red-500 text-xs mt-1">{errors.date}</p>
-        )}
+        {errors.date && <p className="mt-1 text-xs text-red-500">{errors.date}</p>}
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="startTime" className="block text-sm font-medium text-gray-700 mb-1">
             Jam Mulai
           </label>
           <input
+            id="startTime"
             type="time"
-            value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
+            value={form.startTime}
+            onChange={(event) => updateField("startTime", event.target.value)}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-900"
           />
-          {errors.startTime && (
-            <p className="text-red-500 text-xs mt-1">{errors.startTime}</p>
-          )}
+          {errors.startTime && <p className="mt-1 text-xs text-red-500">{errors.startTime}</p>}
         </div>
+
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="endTime" className="block text-sm font-medium text-gray-700 mb-1">
             Jam Selesai
           </label>
           <input
+            id="endTime"
             type="time"
-            value={endTime}
-            onChange={(e) => setEndTime(e.target.value)}
+            value={form.endTime}
+            onChange={(event) => updateField("endTime", event.target.value)}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-900"
           />
-          {errors.endTime && (
-            <p className="text-red-500 text-xs mt-1">{errors.endTime}</p>
-          )}
+          {errors.endTime && <p className="mt-1 text-xs text-red-500">{errors.endTime}</p>}
         </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor="bookerName" className="block text-sm font-medium text-gray-700 mb-1">
           Nama Pemesan
         </label>
         <input
+          id="bookerName"
           type="text"
-          value={bookerName}
-          onChange={(e) => setBookerName(e.target.value)}
-          placeholder="Masukkan nama"
+          value={form.bookerName}
+          onChange={(event) => updateField("bookerName", event.target.value)}
+          placeholder="Masukkan nama pemesan"
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-900 placeholder-gray-400"
         />
-        {errors.bookerName && (
-          <p className="text-red-500 text-xs mt-1">{errors.bookerName}</p>
-        )}
+        {errors.bookerName && <p className="mt-1 text-xs text-red-500">{errors.bookerName}</p>}
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor="purpose" className="block text-sm font-medium text-gray-700 mb-1">
           Keperluan
         </label>
         <textarea
-          value={purpose}
-          onChange={(e) => setPurpose(e.target.value)}
-          placeholder="Jelaskan keperluan meeting"
-          rows={3}
-          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none text-gray-900 placeholder-gray-400"
+          id="purpose"
+          value={form.purpose}
+          onChange={(event) => updateField("purpose", event.target.value)}
+          placeholder="Contoh: Weekly sync, presentasi klien, brainstorming"
+          rows={4}
+          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-gray-900 placeholder-gray-400 resize-none"
         />
-        {errors.purpose && (
-          <p className="text-red-500 text-xs mt-1">{errors.purpose}</p>
-        )}
+        {errors.purpose && <p className="mt-1 text-xs text-red-500">{errors.purpose}</p>}
       </div>
 
-      <button
-        type="submit"
-        className="w-full py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors"
-      >
-        Booking Sekarang
-      </button>
+      <div className="flex flex-col sm:flex-row gap-3 pt-2">
+        <button
+          type="submit"
+          className="flex-1 px-5 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors"
+        >
+          Buat Booking
+        </button>
+        <button
+          type="button"
+          onClick={() => router.push("/bookings")}
+          className="flex-1 px-5 py-3 border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 transition-colors"
+        >
+          Lihat Booking Saya
+        </button>
+      </div>
     </form>
   );
 }
