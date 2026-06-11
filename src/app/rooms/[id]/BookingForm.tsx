@@ -2,6 +2,18 @@
 
 import { useState, type FormEvent } from "react";
 
+interface Booking {
+  id: string;
+  roomId: string;
+  roomName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  bookerName: string;
+  purpose: string;
+  createdAt: string;
+}
+
 interface BookingFormProps {
   roomId: string;
   roomName: string;
@@ -26,6 +38,21 @@ export default function BookingForm({ roomId, roomName }: BookingFormProps) {
       newErrors.endTime = "Jam selesai harus setelah jam mulai";
     if (!bookerName.trim()) newErrors.bookerName = "Nama pemesan wajib diisi";
     if (!purpose.trim()) newErrors.purpose = "Keperluan wajib diisi";
+
+    // Cek bentrok jadwal
+    if (date && startTime && endTime && startTime < endTime) {
+      const existing = JSON.parse(localStorage.getItem("bookings") || "[]") as Booking[];
+      const conflict = existing.find(
+        (b) =>
+          b.roomId === roomId &&
+          b.date === date &&
+          startTime < b.endTime &&
+          endTime > b.startTime
+      );
+      if (conflict) {
+        newErrors.startTime = `Bentrok dengan booking oleh ${conflict.bookerName} (${conflict.startTime} - ${conflict.endTime})`;
+      }
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
