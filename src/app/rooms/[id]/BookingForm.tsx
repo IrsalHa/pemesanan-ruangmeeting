@@ -12,6 +12,7 @@ interface Booking {
   endTime: string;
   bookerName: string;
   purpose: string;
+  status: "pending" | "approved" | "rejected";
   createdAt: string;
 }
 
@@ -136,6 +137,7 @@ export default function BookingForm({ roomId, roomName }: BookingFormProps) {
       endTime: form.endTime,
       bookerName: form.bookerName.trim(),
       purpose: form.purpose.trim(),
+      status: "pending",
       createdAt: new Date().toISOString(),
     };
 

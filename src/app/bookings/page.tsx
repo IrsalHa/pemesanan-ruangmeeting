@@ -12,6 +12,7 @@ interface Booking {
   endTime: string;
   bookerName: string;
   purpose: string;
+  status: "pending" | "approved" | "rejected";
   createdAt: string;
 }
 
@@ -29,7 +30,9 @@ export default function BookingsPage() {
 
   useEffect(() => {
     const stored = JSON.parse(localStorage.getItem("bookings") || "[]") as Booking[];
-    setBookings(stored.reverse());
+    // Backward compatibility: old bookings without status default to "pending"
+    const withStatus = stored.map((b) => ({ ...b, status: b.status || "pending" }));
+    setBookings(withStatus.reverse());
   }, []);
 
   function saveToStorage(updated: Booking[]) {
@@ -38,6 +41,14 @@ export default function BookingsPage() {
 
   function deleteBooking(id: string) {
     const updated = bookings.filter((b) => b.id !== id);
+    setBookings(updated);
+    saveToStorage(updated);
+  }
+
+  function updateStatus(id: string, newStatus: "approved" | "rejected") {
+    const updated = bookings.map((b) =>
+      b.id === id ? { ...b, status: newStatus } : b
+    );
     setBookings(updated);
     saveToStorage(updated);
   }
@@ -225,7 +236,18 @@ export default function BookingsPage() {
                 // Mode Lihat
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h3 className="font-bold text-gray-900">{b.roomName}</h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-bold text-gray-900">{b.roomName}</h3>
+                      <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-full ${
+                        b.status === "approved" ? "bg-green-100 text-green-700" :
+                        b.status === "rejected" ? "bg-red-100 text-red-700" :
+                        "bg-yellow-100 text-yellow-700"
+                      }`}>
+                        {b.status === "approved" ? "✅ Disetujui" :
+                         b.status === "rejected" ? "❌ Ditolak" :
+                         "⏳ Menunggu"}
+                      </span>
+                    </div>
                     <p className="text-sm text-gray-600 mt-1">
                       📅 {b.date} &nbsp;|&nbsp; 🕐 {b.startTime} - {b.endTime}
                     </p>
@@ -233,7 +255,23 @@ export default function BookingsPage() {
                       👤 {b.bookerName} &nbsp;|&nbsp; 📋 {b.purpose}
                     </p>
                   </div>
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex gap-2 shrink-0 flex-wrap">
+                    {b.status === "pending" && (
+                      <>
+                        <button
+                          onClick={() => updateStatus(b.id, "approved")}
+                          className="px-4 py-2 text-sm font-medium text-green-600 border border-green-200 rounded-lg hover:bg-green-50 transition-colors"
+                        >
+                          ✅ Approve
+                        </button>
+                        <button
+                          onClick={() => updateStatus(b.id, "rejected")}
+                          className="px-4 py-2 text-sm font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors"
+                        >
+                          ❌ Reject
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => startEdit(b)}
                       className="px-4 py-2 text-sm font-medium text-blue-600 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
