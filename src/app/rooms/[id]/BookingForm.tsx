@@ -39,6 +39,17 @@ function loadBookings(): Booking[] {
   }
 }
 
+function toMinutes(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+}
+
+function isNowAfterDateTime(date: string, time: string) {
+  const now = new Date();
+  const current = new Date(`${date}T${time}:00`);
+  return current.getTime() < now.getTime();
+}
+
 function hasScheduleConflict(bookings: Booking[], form: BookingFormState, roomId: string) {
   return bookings.find(
     (booking) =>
@@ -65,15 +76,38 @@ export default function BookingForm({ roomId, roomName }: BookingFormProps) {
 
   function validate() {
     const nextErrors: Record<string, string> = {};
+    const now = new Date();
+    const selectedDate = form.date ? new Date(`${form.date}T00:00:00`) : null;
 
     if (!form.date) nextErrors.date = "Tanggal wajib diisi.";
     if (!form.startTime) nextErrors.startTime = "Jam mulai wajib diisi.";
     if (!form.endTime) nextErrors.endTime = "Jam selesai wajib diisi.";
+    if (form.startTime && form.endTime && toMinutes(form.endTime) - toMinutes(form.startTime) < 30) {
+      nextErrors.endTime = "Durasi minimal booking adalah 30 menit.";
+    }
     if (form.startTime && form.endTime && form.startTime >= form.endTime) {
       nextErrors.endTime = "Jam selesai harus setelah jam mulai.";
     }
+    if (selectedDate && selectedDate < new Date(now.toDateString())) {
+      nextErrors.date = "Tidak boleh booking di masa lalu.";
+    }
+    if (form.date && form.startTime && form.endTime) {
+      const bookingStart = new Date(`${form.date}T${form.startTime}:00`);
+      if (bookingStart < now) {
+        nextErrors.startTime = "Tidak boleh booking di masa lalu.";
+      }
+    }
     if (!form.bookerName.trim()) nextErrors.bookerName = "Nama pemesan wajib diisi.";
     if (!form.purpose.trim()) nextErrors.purpose = "Keperluan wajib diisi.";
+    if (form.date && form.startTime && form.endTime) {
+      const roomOpen = toMinutes("08:00");
+      const roomClose = toMinutes("18:00");
+      const startMinutes = toMinutes(form.startTime);
+      const endMinutes = toMinutes(form.endTime);
+      if (startMinutes < roomOpen || endMinutes > roomClose) {
+        nextErrors.startTime = "Jam operasional ruang adalah 08:00-18:00.";
+      }
+    }
 
     if (form.date && form.startTime && form.endTime && form.startTime < form.endTime) {
       const conflict = hasScheduleConflict(loadBookings(), form, roomId);
